@@ -1,0 +1,25 @@
+[project]
+name = "airllm-chat"
+version = "0.1.0"
+description = "CLI chat local com AirLLM e modelo 70B no macOS Apple Silicon"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "airllm==2.11.0",
+  "huggingface-hub>=0.31.0",
+  "mlx>=0.26.0; platform_system == 'Darwin' and platform_machine == 'arm64'",
+  "python-dotenv>=1.0.1",
+  "sentencepiece>=0.2.0",
+  "torch>=2.6.0",
+]
+
+[project.scripts]
+airllm-download = "airllm_chat.download:main"
+airllm-chat = "airllm_chat.chat:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+package = true
