@@ -3,10 +3,13 @@ from __future__ import annotations
 import argparse
 import os
 import platform
+import re
 from typing import Any
 
 from airllm import AutoModel
+from packaging.version import parse as parse_version
 import torch
+from transformers import __version__ as transformers_version
 
 from .config import load_settings
 
@@ -82,13 +85,23 @@ def run_generation(
     tokens = model.tokenizer(
         [prompt],
         return_tensors="pt",
-        return_attention_mask=False,
+        return_attention_mask=True,
         truncation=True,
         padding=False,
     )
     model_input = to_model_input(tokens["input_ids"], runtime_device)
+    attention_mask = tokens.get("attention_mask")
+    if attention_mask is not None:
+        attention_mask = to_model_input(attention_mask, runtime_device)
+
+    pad_token_id = model.tokenizer.pad_token_id
+    if pad_token_id is None:
+        pad_token_id = model.tokenizer.eos_token_id
+
     output = model.generate(
         model_input,
+        attention_mask=attention_mask,
+        pad_token_id=pad_token_id,
         max_new_tokens=max_new_tokens,
         temperature=temperature,
         use_cache=True,
@@ -102,6 +115,11 @@ def run_generation(
         return model.tokenizer.decode(output.sequences[0], skip_special_tokens=True).strip()
 
     return str(output).strip()
+
+
+def model_cache_subdir(model_id: str) -> str:
+    # Keep shards isolated per model to avoid shape collisions across checkpoints.
+    return re.sub(r"[^a-zA-Z0-9._-]+", "__", model_id.strip())
 
 
 def main() -> None:
@@ -118,11 +136,26 @@ def main() -> None:
 
     print(f"Carregando modelo: {model_id}")
     print(f"Backend: {runtime_device}")
+    if parse_version(transformers_version) >= parse_version("4.46"):
+        raise RuntimeError(
+            "transformers>=4.46 detectado e incompatível com AirLLM 2.11.0 neste projeto. "
+            "Rode: python -m pip install --upgrade --force-reinstall \"transformers<4.46\" \"optimum<2\""
+        )
+    if "fp8" in model_id.lower():
+        raise RuntimeError(
+            "Modelo FP8 detectado. "
+            "Nesta stack (AirLLM 2.11.0 + optimum<2 + transformers<4.46), "
+            "use um modelo nao-FP8 (ex.: nvidia/Llama-3.1-Nemotron-Nano-8B-v1)."
+        )
 
+    layer_shards_path = settings.layer_shards_dir / model_cache_subdir(model_id)
+    layer_shards_path.mkdir(parents=True, exist_ok=True)
+    # AirLLM pode falhar ao remover shards originais no Windows durante o split.
+    delete_original = platform.system() != "Windows"
     model_kwargs = {
         "profiling_mode": True,
-        "layer_shards_saving_path": str(settings.layer_shards_dir),
-        "delete_original": True,
+        "layer_shards_saving_path": str(layer_shards_path),
+        "delete_original": delete_original,
     }
     if runtime_device != "mlx":
         model_kwargs["device"] = runtime_device

@@ -1,23 +1,36 @@
 # AirLLM Chat
 
-Projeto mínimo para testar `AirLLM` no macOS, Linux e Windows com um modelo 70B via CLI.
+Projeto minimo para testar `AirLLM` no macOS, Linux e Windows via CLI.
 
-## Modelo escolhido
+## Modelo padrao
 
-O padrão deste projeto é `nvidia/Llama-3.3-70B-Instruct-FP8`.
+O padrao deste projeto e `nvidia/Llama-3.1-Nemotron-Nano-8B-v1`.
 
 Motivos:
 
-- é público no Hugging Face, sem gating manual;
-- mantém arquitetura `LlamaForCausalLM`, que casa com os backends usados pelo `AirLLM`;
-- ocupa menos espaço em disco do que uma variante BF16 completa.
+- modelo publico no Hugging Face, sem gating manual;
+- arquitetura compativel com o fluxo atual do AirLLM;
+- mais pratico para GPU de 4 GB (GTX 1650 Ti) do que um 70B.
 
 ## Requisitos
 
 - Python 3.11 ou 3.12
-- espaço livre significativo em disco
+- `pip`
+- espaco livre significativo em disco
 - macOS Apple Silicon para backend `MLX`
 - Linux ou Windows para backend `CUDA` ou `CPU`
+
+`uv` e opcional. Se estiver instalado, pode ser usado para criar o ambiente e instalar dependencias.
+
+No Windows, confirme que Python esta no PATH:
+
+```powershell
+python --version
+```
+
+Se aparecer mensagem da Microsoft Store, ainda nao ha instalacao valida no PATH.
+
+Para usar GPU NVIDIA, o PyTorch precisa ser build CUDA (nao `+cpu`).
 
 ## Setup
 
@@ -25,69 +38,107 @@ Motivos:
 
 ```bash
 cp .env.example .env
-uv venv --python 3.11
+python3.11 -m venv .venv
 source .venv/bin/activate
-uv pip install -e .
+python -m pip install --upgrade pip
+python -m pip install -e .
 ```
 
 ### Linux
 
 ```bash
 cp .env.example .env
-uv venv --python 3.11
+python3.11 -m venv .venv
 source .venv/bin/activate
-uv pip install -e .
+python -m pip install --upgrade pip
+python -m pip install -e .
 ```
 
 ### Windows PowerShell
 
 ```powershell
 Copy-Item .env.example .env
-uv venv --python 3.11
+python -m venv .venv
 .venv\Scripts\Activate.ps1
-uv pip install -e .
+python -m pip install --upgrade pip
+python -m pip install -e .
 ```
 
-Se voce for usar GPU NVIDIA no Windows ou Linux, pode precisar instalar uma build de `torch` com CUDA adequada ao seu driver, seguindo a documentacao oficial do PyTorch.
+Se voce alterou dependencias no `pyproject.toml`, rode novamente:
+
+```powershell
+python -m pip install -e .
+```
+
+## CUDA no Windows (GTX 1650 Ti)
+
+Instale wheel CUDA do PyTorch pelo seletor oficial:
+
+https://pytorch.org/get-started/locally/
+
+Exemplo comum:
+
+```powershell
+python -m pip uninstall -y torch torchvision torchaudio
+python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
+```
+
+Valide:
+
+```powershell
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'sem cuda')"
+```
 
 ## Download do modelo
 
-Primeiro, valide acesso e tokenizer:
+Depois da `venv` ativa e projeto instalado:
 
-```bash
-airllm-download --metadata-only
-```
-
-Depois, baixe o snapshot completo:
-
-```bash
-airllm-download
+```powershell
+python -m airllm_chat.download --metadata-only
+python -m airllm_chat.download
 ```
 
 ## Rodando o chat
 
-```bash
-airllm-chat
+```powershell
+python -m airllm_chat.chat
+python -m airllm_chat.chat --device auto
+python -m airllm_chat.chat --device cpu
+python -m airllm_chat.chat --device cuda:0
 ```
 
-Tambem e possivel escolher o backend explicitamente:
+Se `torch.cuda.is_available()` for `False`, `auto` cai para `cpu`.
 
-```bash
-airllm-chat --device auto
-airllm-chat --device cpu
-airllm-chat --device cuda:0
-```
+Comandos no chat:
 
-Comandos dentro do chat:
-
-- `/reset` limpa o histórico
+- `/reset` limpa historico
 - `/exit` encerra
 
-## Observações
+## Fluxo rapido no Windows
 
-- no macOS Apple Silicon, o `AirLLM` usa a implementacao `MLX`;
-- no Linux e no Windows, este projeto escolhe `cuda:0` automaticamente quando houver CUDA e cai para `cpu` caso contrario;
-- o primeiro carregamento pode demorar bastante porque o `AirLLM` reestrutura os pesos em shards por camada;
-- checkpoints sharded tendem a funcionar melhor com o `AirLLM`;
-- em `cpu`, um modelo 70B e funcional, mas pode ficar impraticavelmente lento;
-- com modelos 70B, disco e tempo de download são o principal gargalo.
+```powershell
+Copy-Item .env.example .env
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e .
+python -m airllm_chat.download --metadata-only
+python -m airllm_chat.download
+python -m airllm_chat.chat --device cuda:0
+```
+
+## Notas tecnicas
+
+- no Linux/Windows, o projeto usa `cuda:0` quando CUDA esta disponivel, senao `cpu`;
+- com AirLLM `2.11.0`, use `optimum<2` e `transformers<4.46`;
+- modelos FP8 como `nvidia/Llama-3.3-70B-Instruct-FP8` podem falhar nessa stack com erro de `input_scale`;
+- no Windows, o projeto usa `delete_original=False` ao carregar modelo para evitar erro de remocao de shard;
+- os shards agora sao separados por `model_id`; se voce usou modelos diferentes antes, limpe o cache legado em `.cache/airllm/layer_shards/splitted_model`;
+- em GPU 4 GB, mantenha `MAX_NEW_TOKENS` baixo (`64` a `96`) para reduzir chance de OOM.
+
+Se voce vir erro de `position_embeddings`/`NoneType` em `modeling_llama.py`, atualize a stack:
+
+```powershell
+python -m pip install --upgrade --force-reinstall "transformers<4.46" "optimum<2"
+python -m pip install -e .
+```

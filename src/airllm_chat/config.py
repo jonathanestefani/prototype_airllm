@@ -33,7 +33,7 @@ def load_settings() -> Settings:
     layer_shards_dir.mkdir(parents=True, exist_ok=True)
 
     return Settings(
-        model_id=os.getenv("MODEL_ID", "nvidia/Llama-3.3-70B-Instruct-FP8"),
+        model_id=os.getenv("MODEL_ID", "nvidia/Llama-3.1-Nemotron-Nano-8B-v1"),
         hf_home=hf_home,
         layer_shards_dir=layer_shards_dir,
         max_new_tokens=int(os.getenv("MAX_NEW_TOKENS", "256")),
